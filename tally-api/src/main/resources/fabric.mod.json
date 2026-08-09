@@ -1,0 +1,19 @@
+{
+	"schemaVersion": 1,
+	"id": "tally-api",
+	"version": "${version}",
+	"name": "Tally API",
+	"description": "Wire protocol shared by Tally's Fabric mod, its Paper plugin and the event cores that drive them.",
+	"authors": [
+		"33drygo"
+	],
+	"contact": {
+		"homepage": "https://www.drygo.dev/",
+		"sources": "https://github.com/33drygo/tally/tree/fabric"
+	},
+	"license": "CC0-1.0",
+	"environment": "*",
+	"depends": {
+		"java": ">=21"
+	}
+}

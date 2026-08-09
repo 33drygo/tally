@@ -1,0 +1,32 @@
+{
+  "_comment": "Bundled fallback theme. Used when a player declines the server's resource pack, or when an event's theme fails to load. Deliberately plain - events ship their own art.",
+
+  "row_height": 16,
+  "row_gap": 1,
+
+  "header": {
+    "texture": "tally:leaderboard/default/header.png",
+    "height": 26,
+    "align": "center",
+    "gap": 2
+  },
+
+  "rows": {
+    "normal": "tally:leaderboard/default/row.png",
+    "eliminated": "tally:leaderboard/default/row_eliminated.png",
+    "self": "tally:leaderboard/default/row_self.png",
+    "self_eliminated": "tally:leaderboard/default/row_self_eliminated.png"
+  },
+
+  "icon": { "x": 17, "y": 2, "size": 12 },
+
+  "rank":  { "x": 14,  "y": 4, "align": "right", "color": "#AAAAAA", "shadow": true },
+  "name":  { "x": 33,  "y": 4, "align": "left",  "max_width": 88, "overflow": "ellipsis", "color": "#FFFFFF", "shadow": true },
+  "score": { "x": -4,  "y": 4, "align": "right", "color": "#FFD700", "shadow": true },
+
+  "overrides": {
+    "eliminated":      { "name": { "color": "#FF6B6B" } },
+    "self":            { "name": { "color": "#6BFFB0" } },
+    "self_eliminated": { "name": { "color": "#FFB0B0" } }
+  }
+}

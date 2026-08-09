@@ -1,0 +1,38 @@
+{
+	"schemaVersion": 1,
+	"id": "tally",
+	"version": "${version}",
+	"name": "Tally",
+	"description": "Tally fabric 1.21.11",
+	"authors": [
+		"33drygo"
+	],
+	"contact": {
+		"homepage": "https://www.drygo.dev/",
+		"sources": "https://github.com/33drygo/tally/tree/fabric"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/tally/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.drygo.tally.Tally"
+		],
+		"client": [
+			"dev.drygo.tally.client.TallyClient"
+		]
+	},
+	"mixins": [
+		"tally.mixins.json",
+		{
+			"config": "tally.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

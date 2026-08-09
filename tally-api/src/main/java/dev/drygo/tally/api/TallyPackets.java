@@ -1,0 +1,173 @@
+package dev.drygo.tally.api;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+// Plain DataOutputStream over a byte array, never ByteBuf or PacketByteBuf. Those would tie this
+// module to one platform, and the point of it is that Paper, Fabric and every event core encode
+// to identical bytes.
+public final class TallyPackets {
+	public static byte[] encode(TallyS2CPacket packet) {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+		try (DataOutputStream out = new DataOutputStream(bytes)) {
+			out.writeByte(packet.id());
+
+			switch (packet) {
+				case TallyS2CPacket.BoardCreate p -> {
+					out.writeUTF(p.boardId());
+					out.writeUTF(p.themeId());
+				}
+				case TallyS2CPacket.BoardSnapshot p -> {
+					out.writeUTF(p.boardId());
+					out.writeInt(p.seq());
+					out.writeInt(p.totalEntries());
+					out.writeInt(p.eliminationCount());
+					out.writeByte(p.rows().size());
+
+					for (LeaderboardRow row : p.rows()) {
+						writeRow(out, row);
+					}
+				}
+				case TallyS2CPacket.BoardSelf p -> {
+					out.writeUTF(p.boardId());
+					out.writeInt(p.seq());
+					out.writeBoolean(p.present());
+
+					if (p.present()) {
+						writeRow(out, p.row());
+					}
+				}
+				case TallyS2CPacket.BoardShow p -> out.writeUTF(p.boardId());
+				case TallyS2CPacket.BoardRemove p -> out.writeUTF(p.boardId());
+				case TallyS2CPacket.HelloAck p -> out.writeInt(p.protocolVersion());
+			}
+		} catch (IOException e) {
+			throw new TallyProtocolException("failed to encode " + packet.getClass().getSimpleName(), e);
+		}
+
+		return bytes.toByteArray();
+	}
+
+	public static byte[] encode(TallyC2SPacket packet) {
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+		try (DataOutputStream out = new DataOutputStream(bytes)) {
+			out.writeByte(packet.id());
+
+			switch (packet) {
+				case TallyC2SPacket.Hello p -> out.writeInt(p.protocolVersion());
+				case TallyC2SPacket.RequestSync p -> out.writeUTF(p.boardId());
+			}
+		} catch (IOException e) {
+			throw new TallyProtocolException("failed to encode " + packet.getClass().getSimpleName(), e);
+		}
+
+		return bytes.toByteArray();
+	}
+
+	public static TallyS2CPacket decodeS2C(byte[] data) {
+		try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
+			byte id = in.readByte();
+
+			return switch (id) {
+				case TallyProtocol.BOARD_CREATE -> new TallyS2CPacket.BoardCreate(in.readUTF(), in.readUTF());
+				case TallyProtocol.BOARD_SNAPSHOT -> {
+					String boardId = in.readUTF();
+					int seq = in.readInt();
+					int totalEntries = in.readInt();
+					int eliminationCount = in.readInt();
+					int rowCount = in.readUnsignedByte();
+
+					List<LeaderboardRow> rows = new ArrayList<>(rowCount);
+
+					for (int i = 0; i < rowCount; i++) {
+						rows.add(readRow(in));
+					}
+
+					yield new TallyS2CPacket.BoardSnapshot(boardId, seq, totalEntries, eliminationCount, rows);
+				}
+				case TallyProtocol.BOARD_SELF -> {
+					String boardId = in.readUTF();
+					int seq = in.readInt();
+					LeaderboardRow row = in.readBoolean() ? readRow(in) : null;
+
+					yield new TallyS2CPacket.BoardSelf(boardId, seq, row);
+				}
+				case TallyProtocol.BOARD_SHOW -> new TallyS2CPacket.BoardShow(in.readUTF());
+				case TallyProtocol.BOARD_REMOVE -> new TallyS2CPacket.BoardRemove(in.readUTF());
+				case TallyProtocol.HELLO_ACK -> new TallyS2CPacket.HelloAck(in.readInt());
+				default -> throw new TallyProtocolException("unknown server-to-client packet id " + id);
+			};
+		} catch (IOException e) {
+			throw new TallyProtocolException("malformed server-to-client packet", e);
+		}
+	}
+
+	public static TallyC2SPacket decodeC2S(byte[] data) {
+		try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
+			byte id = in.readByte();
+
+			return switch (id) {
+				case TallyProtocol.HELLO -> new TallyC2SPacket.Hello(in.readInt());
+				case TallyProtocol.REQUEST_SYNC -> new TallyC2SPacket.RequestSync(in.readUTF());
+				default -> throw new TallyProtocolException("unknown client-to-server packet id " + id);
+			};
+		} catch (IOException e) {
+			throw new TallyProtocolException("malformed client-to-server packet", e);
+		}
+	}
+
+	private static void writeRow(DataOutputStream out, LeaderboardRow row) throws IOException {
+		out.writeUTF(row.entryId());
+		out.writeInt(row.rank());
+		out.writeUTF(row.name());
+		out.writeLong(row.value());
+		out.writeBoolean(row.hasDisplay());
+
+		if (row.hasDisplay()) {
+			out.writeUTF(row.display());
+		}
+
+		RowIcon icon = row.icon();
+		out.writeByte(icon.id());
+
+		switch (icon) {
+			case RowIcon.None ignored -> {
+			}
+			case RowIcon.PlayerHead head -> {
+				out.writeLong(head.uuid().getMostSignificantBits());
+				out.writeLong(head.uuid().getLeastSignificantBits());
+			}
+			case RowIcon.Texture texture -> out.writeUTF(texture.identifier());
+		}
+	}
+
+	private static LeaderboardRow readRow(DataInputStream in) throws IOException {
+		String entryId = in.readUTF();
+		int rank = in.readInt();
+		String name = in.readUTF();
+		long value = in.readLong();
+		String display = in.readBoolean() ? in.readUTF() : null;
+
+		byte iconType = in.readByte();
+
+		RowIcon icon = switch (iconType) {
+			case RowIcon.NONE_ID -> RowIcon.none();
+			case RowIcon.PLAYER_HEAD_ID -> RowIcon.playerHead(new UUID(in.readLong(), in.readLong()));
+			case RowIcon.TEXTURE_ID -> RowIcon.texture(in.readUTF());
+			default -> throw new TallyProtocolException("unknown icon type " + iconType);
+		};
+
+		return new LeaderboardRow(entryId, rank, name, value, display, icon);
+	}
+
+	private TallyPackets() {
+	}
+}

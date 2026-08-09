@@ -1,0 +1,18 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'tally'
+
+// The root carries no build script on purpose. Loom is applied by :fabric alone, so building
+// :tally-api never provisions Minecraft — which is what lets JitPack publish the api in seconds
+// instead of downloading a gigabyte to compile a module that has no Minecraft in it.
+include 'tally-api'
+include 'fabric'
