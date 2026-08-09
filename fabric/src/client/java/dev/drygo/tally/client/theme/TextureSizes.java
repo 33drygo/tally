@@ -34,6 +34,16 @@ public final class TextureSizes {
 		return CACHE.computeIfAbsent(texture, TextureSizes::read);
 	}
 
+	// The one place that knows theme paths are relative to textures/. withPrefixedPath does not
+	// exist before 1.20.5, so a version port rewrites these two methods and nothing else.
+	public static Identifier underTextures(Identifier id) {
+		return id.withPrefixedPath("textures/");
+	}
+
+	public static Identifier withoutTextures(Identifier id) {
+		return Identifier.of(id.getNamespace(), id.getPath().replaceFirst("^textures/", ""));
+	}
+
 	// The api module is platform-free and cannot speak in Identifiers, so a core sends team icons
 	// as plain strings. Same rule as a theme's textures: the path is relative to textures/, so
 	// myevent:tally/red.png lives at assets/myevent/textures/tally/red.png. Null if unparseable.
@@ -50,7 +60,7 @@ public final class TextureSizes {
 			Tally.LOGGER.warn("Icon texture '{}' is not a valid identifier", raw);
 		}
 
-		Identifier resolved = id == null ? null : id.withPrefixedPath("textures/");
+		Identifier resolved = id == null ? null : underTextures(id);
 		RESOLVED.put(raw, resolved);
 
 		return resolved;

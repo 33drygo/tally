@@ -4,8 +4,13 @@ plugins {
 }
 
 version = project.mod_version
-group = project.maven_group
 
+// Not the bare maven_group: 'dev.drygo:api' is far too generic a coordinate to publish into a
+// maven repo shared with every other project. JitPack overrides the group with
+// com.github.33drygo.tally anyway, so this only shapes the local publication.
+group = "${project.maven_group}.tally"
+
+// The module is 'api', but the nested jar inside the mod should say which api it is.
 base {
 	archivesName = 'tally-api'
 }
@@ -26,15 +31,18 @@ test {
 	useJUnitPlatform()
 }
 
+// Java 17, not 21: the Paper plugin shades these classes and has to run on 1.20.x servers, which
+// are still on 17. The Fabric mod is unaffected — 21 loads 17 classes fine. The cost is that
+// TallyPackets cannot use pattern matching for switch.
 java {
-	sourceCompatibility = JavaVersion.VERSION_21
-	targetCompatibility = JavaVersion.VERSION_21
+	sourceCompatibility = JavaVersion.VERSION_17
+	targetCompatibility = JavaVersion.VERSION_17
 
 	withSourcesJar()
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 21
+	it.options.release = 17
 }
 
 processResources {
@@ -49,7 +57,8 @@ processResources {
 publishing {
 	publications {
 		create("mavenJava", MavenPublication) {
-			artifactId = 'tally-api'
+			// Matches the module name so JitPack resolves it unambiguously.
+			artifactId = 'api'
 			from components.java
 		}
 	}

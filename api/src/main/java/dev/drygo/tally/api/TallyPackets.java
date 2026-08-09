@@ -12,6 +12,9 @@ import java.util.UUID;
 // Plain DataOutputStream over a byte array, never ByteBuf or PacketByteBuf. Those would tie this
 // module to one platform, and the point of it is that Paper, Fabric and every event core encode
 // to identical bytes.
+//
+// The instanceof chains below would read better as pattern-matching switches, but this module
+// targets Java 17 so the Paper plugin can shade it into a jar that loads on 1.20.x servers.
 public final class TallyPackets {
 	public static byte[] encode(TallyS2CPacket packet) {
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -19,34 +22,37 @@ public final class TallyPackets {
 		try (DataOutputStream out = new DataOutputStream(bytes)) {
 			out.writeByte(packet.id());
 
-			switch (packet) {
-				case TallyS2CPacket.BoardCreate p -> {
-					out.writeUTF(p.boardId());
-					out.writeUTF(p.themeId());
-				}
-				case TallyS2CPacket.BoardSnapshot p -> {
-					out.writeUTF(p.boardId());
-					out.writeInt(p.seq());
-					out.writeInt(p.totalEntries());
-					out.writeInt(p.eliminationCount());
-					out.writeByte(p.rows().size());
+			if (packet instanceof TallyS2CPacket.BoardCreate p) {
+				out.writeUTF(p.boardId());
+				out.writeUTF(p.themeId());
+			} else if (packet instanceof TallyS2CPacket.BoardSnapshot p) {
+				out.writeUTF(p.boardId());
+				out.writeInt(p.seq());
+				out.writeInt(p.totalEntries());
+				out.writeInt(p.eliminationCount());
+				out.writeByte(p.rows().size());
 
-					for (LeaderboardRow row : p.rows()) {
-						writeRow(out, row);
-					}
+				for (LeaderboardRow row : p.rows()) {
+					writeRow(out, row);
 				}
-				case TallyS2CPacket.BoardSelf p -> {
-					out.writeUTF(p.boardId());
-					out.writeInt(p.seq());
-					out.writeBoolean(p.present());
+			} else if (packet instanceof TallyS2CPacket.BoardSelf p) {
+				out.writeUTF(p.boardId());
+				out.writeInt(p.seq());
+				out.writeBoolean(p.present());
 
-					if (p.present()) {
-						writeRow(out, p.row());
-					}
+				if (p.present()) {
+					writeRow(out, p.row());
 				}
-				case TallyS2CPacket.BoardShow p -> out.writeUTF(p.boardId());
-				case TallyS2CPacket.BoardRemove p -> out.writeUTF(p.boardId());
-				case TallyS2CPacket.HelloAck p -> out.writeInt(p.protocolVersion());
+			} else if (packet instanceof TallyS2CPacket.BoardShow p) {
+				out.writeUTF(p.boardId());
+			} else if (packet instanceof TallyS2CPacket.BoardRemove p) {
+				out.writeUTF(p.boardId());
+			} else if (packet instanceof TallyS2CPacket.HelloAck p) {
+				out.writeInt(p.protocolVersion());
+			} else {
+				// Unreachable while the interface stays sealed, but a new variant would otherwise
+				// encode to a bare id byte and be decoded as a truncated packet.
+				throw new TallyProtocolException("no encoder for " + packet.getClass().getName());
 			}
 		} catch (IOException e) {
 			throw new TallyProtocolException("failed to encode " + packet.getClass().getSimpleName(), e);
@@ -61,9 +67,12 @@ public final class TallyPackets {
 		try (DataOutputStream out = new DataOutputStream(bytes)) {
 			out.writeByte(packet.id());
 
-			switch (packet) {
-				case TallyC2SPacket.Hello p -> out.writeInt(p.protocolVersion());
-				case TallyC2SPacket.RequestSync p -> out.writeUTF(p.boardId());
+			if (packet instanceof TallyC2SPacket.Hello p) {
+				out.writeInt(p.protocolVersion());
+			} else if (packet instanceof TallyC2SPacket.RequestSync p) {
+				out.writeUTF(p.boardId());
+			} else {
+				throw new TallyProtocolException("no encoder for " + packet.getClass().getName());
 			}
 		} catch (IOException e) {
 			throw new TallyProtocolException("failed to encode " + packet.getClass().getSimpleName(), e);
@@ -138,15 +147,13 @@ public final class TallyPackets {
 		RowIcon icon = row.icon();
 		out.writeByte(icon.id());
 
-		switch (icon) {
-			case RowIcon.None ignored -> {
-			}
-			case RowIcon.PlayerHead head -> {
-				out.writeLong(head.uuid().getMostSignificantBits());
-				out.writeLong(head.uuid().getLeastSignificantBits());
-			}
-			case RowIcon.Texture texture -> out.writeUTF(texture.identifier());
+		if (icon instanceof RowIcon.PlayerHead head) {
+			out.writeLong(head.uuid().getMostSignificantBits());
+			out.writeLong(head.uuid().getLeastSignificantBits());
+		} else if (icon instanceof RowIcon.Texture texture) {
+			out.writeUTF(texture.identifier());
 		}
+		// None carries nothing beyond its id byte.
 	}
 
 	private static LeaderboardRow readRow(DataInputStream in) throws IOException {

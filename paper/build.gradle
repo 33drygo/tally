@@ -1,0 +1,85 @@
+plugins {
+    id 'java'
+    id 'maven-publish'
+    id 'com.gradleup.shadow' version '9.0.0'
+}
+
+version = project.mod_version
+
+// See api/build.gradle: 'dev.drygo:paper' would be far too generic a local coordinate. JitPack
+// serves this under com.github.33drygo.tally regardless.
+group = "${project.maven_group}.tally"
+
+// The module is 'paper', but the jar an admin drops into plugins/ should say what it is.
+base {
+    archivesName = 'tally-paper'
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc'
+        url = uri('https://repo.papermc.io/repository/maven-public/')
+    }
+    maven {
+        name = 'aikar'
+        url = uri('https://repo.aikar.co/content/groups/aikar/')
+    }
+}
+
+dependencies {
+    // Compiled against the oldest supported API on purpose: Bukkit is forward compatible, so one
+    // jar built here loads on 1.20.1 and on 1.21.x alike.
+    compileOnly 'io.papermc.paper:paper-api:1.20.1-R0.1-SNAPSHOT'
+
+    // A project dependency now that both live in one repo. No publishing step between them, no tag
+    // ordering, and a protocol change cannot compile on one side while breaking the other.
+    implementation project(':api')
+
+    compileOnly 'org.projectlombok:lombok:1.18.46'
+    annotationProcessor 'org.projectlombok:lombok:1.18.46'
+
+    implementation 'co.aikar:acf-paper:0.5.1-SNAPSHOT'
+}
+
+// Java 17, not a toolchain: 1.20.1 through 1.20.4 run on 17, and targeting the release rather than
+// pinning a toolchain means it builds with whatever JDK Gradle is already using.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+shadowJar {
+    archiveClassifier.set('')
+    relocate 'co.aikar.commands', 'dev.drygo.tally.acf'
+    relocate 'co.aikar.locales', 'dev.drygo.tally.locales'
+    // tally-api is deliberately NOT relocated. Event cores compile against these exact classes and
+    // get them from Tally's classloader at runtime; relocating would hand them a different type.
+}
+
+processResources {
+    filteringCharset = 'UTF-8'
+    def props = [version: version]
+    inputs.properties(props)
+    filesMatching('plugin.yml') {
+        expand(props)
+    }
+}
+
+tasks.build {
+    dependsOn tasks.shadowJar
+}
+
+publishing {
+    publications {
+        create('mavenJava', MavenPublication) {
+            // Matches the module name so JitPack resolves it unambiguously.
+            artifactId = 'paper'
+
+            // The shaded jar, because a Paper core compiling against Tally needs TallyServer and
+            // the tally-api types, and only this jar carries both. No POM dependencies on purpose:
+            // consumers depend on it with compileOnly and get the classes from Tally's classloader.
+            artifact tasks.shadowJar
+        }
+    }
+}

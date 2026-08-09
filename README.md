@@ -20,28 +20,34 @@ with its own art.
 
 | module | what it is |
 |---|---|
-| `tally-api` | plain Java: the wire format, the data model and the layout derivation. No Minecraft, no Netty |
-| `fabric` | the Fabric mod — one jar carrying both sides, split by `splitEnvironmentSourceSets()` |
+| `api` | plain Java 17: the wire format, the data model and the layout derivation. No Minecraft, no Netty |
+| `fabric` | the Fabric mod, 1.21.11 — one jar carrying both sides, split by `splitEnvironmentSourceSets()` |
+| `paper` | the Paper plugin, loads on 1.20.1 through 1.21.x |
 
-The root project carries no build script on purpose: Loom is applied by `fabric` alone, so
-building `tally-api` never provisions Minecraft.
+The root project carries no build script on purpose: Loom is applied by `fabric` alone, so building
+the two published modules never provisions Minecraft.
 
-The Paper plugin lives in its own repository and consumes the published `tally-api`.
+`api` targets **Java 17**, not 21, because the Paper plugin shades it and has to load on
+1.20.1–1.20.4 servers. Raising it breaks those silently.
 
-## Using tally-api from an event core
+## Using Tally from an event core
+
+One tag publishes both, so there is no ordering to remember:
 
 ```gradle
 repositories { maven { url 'https://jitpack.io' } }
 
 dependencies {
-    // Fabric core: compileOnly. Tally already carries the api jar-in-jar, so pulling it in at
-    // runtime would give you a second copy.
-    compileOnly 'com.github.33drygo.tally:tally-api:1.0.0'
+    // Fabric core.
+    compileOnly 'com.github.33drygo.tally:api:1.0.0'
 
-    // Paper plugin: a normal dependency, shaded into your jar.
-    implementation 'com.github.33drygo.tally:tally-api:1.0.0'
+    // Paper core. Carries the api classes too, unrelocated, so this one line is enough.
+    compileOnly 'com.github.33drygo.tally:paper:1.0.0'
 }
 ```
+
+`compileOnly` on both sides: Tally already ships these classes, and pulling them in at runtime
+would give you a second copy. A Paper core also wants `depend: [Tally]` in its `plugin.yml`.
 
 Driving a board from a Fabric core:
 
@@ -65,6 +71,29 @@ void broadcast(MinecraftServer server) {
     }
 }
 ```
+
+## Porting the mod to another Minecraft version
+
+`api` and `paper` need no work: one is plain Java, the other speaks Bukkit. A 1.20.1 client would
+talk to the same plugin over the same bytes.
+
+Inside `fabric`, everything the game keeps breaking is confined to these files. Nothing else in
+the mod is version-specific:
+
+| file | what breaks |
+|---|---|
+| `client/hud/HudDraw.java` | drawing primitives and the matrix stack |
+| `client/hud/PlayerSkins.java` | skin textures and `GameProfile` |
+| `client/hud/HudRegistration.java` | the HUD hook and the frame delta |
+| `network/TallyPayload.java`, `TallyNetworking.java` | `CustomPayload`, absent before 1.20.5 |
+| `client/theme/TextureSizes.java` — `underTextures`/`withoutTextures` | `Identifier.withPrefixedPath` |
+| `client/theme/ThemeLoader.java` — `register()` only | the resource reload hook |
+| `command/TallyCommand.java` — the `REQUIRED` constant only | the permission API |
+
+There are three eras to port across: pre-1.20.5 has no `CustomPayload`, pre-1.21.6 draws without a
+`RenderPipeline` and uses a 3D `MatrixStack`, and the HUD registry replaced `HudRenderCallback`
+along the way. Stonecutter is the tool for it — with the fragile surface already this small, its
+directives land in a handful of files instead of scattered through the mod.
 
 ## Documentation
 
@@ -119,15 +148,19 @@ of entirely new entries has no previous positions to animate from.
 ## Building
 
 ```
-./gradlew build                          # both modules, plus the api tests
-./gradlew :tally-api:publishToMavenLocal # for the Paper plugin to consume locally
+./gradlew build            # all three modules, plus the api tests
+./gradlew :fabric:runClient
 ```
 
-Minecraft 1.21.11, Java 21. The mod jar lands in `fabric/build/libs/`.
+The mod jar lands in `fabric/build/libs/`, the plugin jar in `paper/build/libs/` (named
+`tally-paper-<version>.jar`, since `paper-1.0.0.jar` tells a server admin nothing).
 
-Releases are published through JitPack, which builds `tally-api` from the tag — see
+Releases go through JitPack, which builds only `api` and `paper` from the tag — see
 `jitpack.yml`. Tag with the same version as `mod_version` in `gradle.properties`, since JitPack
 serves under the tag name.
+
+The Paper side is `/tallyadmin`, same reasoning as above: `/tally` belongs to the client mod, and
+an admin with the mod installed could never reach a server command hidden under it.
 
 ## License
 

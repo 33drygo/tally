@@ -163,10 +163,11 @@ public record BoardTheme(int rowHeight, int rowGap, Header header, RowTextures r
 
 	static final class ThemeCodecs {
 		// Paths are relative to textures/, so a theme says myevent:tally/elytra/row.png for
-		// assets/myevent/textures/tally/elytra/row.png.
+		// assets/myevent/textures/tally/elytra/row.png. The rule itself lives in TextureSizes, so
+		// team icons off the wire and theme textures cannot drift apart.
 		static final Codec<Identifier> TEXTURE = Identifier.CODEC.xmap(
-				id -> id.withPrefixedPath("textures/"),
-				id -> Identifier.of(id.getNamespace(), id.getPath().replaceFirst("^textures/", "")));
+				TextureSizes::underTextures,
+				TextureSizes::withoutTextures);
 
 		static final Codec<Integer> COLOR = Codec.STRING.comapFlatMap(raw -> {
 			String hex = raw.startsWith("#") ? raw.substring(1) : raw;

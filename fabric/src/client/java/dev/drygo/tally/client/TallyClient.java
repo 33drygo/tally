@@ -2,7 +2,7 @@ package dev.drygo.tally.client;
 
 import dev.drygo.tally.client.board.PreviewBoards;
 import dev.drygo.tally.client.command.TallyClientCommand;
-import dev.drygo.tally.client.hud.LeaderboardHud;
+import dev.drygo.tally.client.hud.HudRegistration;
 import dev.drygo.tally.client.network.TallyClientNetworking;
 import dev.drygo.tally.client.theme.ThemeLoader;
 
@@ -13,7 +13,7 @@ public class TallyClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		TallyClientNetworking.register();
 		ThemeLoader.register();
-		LeaderboardHud.register();
+		HudRegistration.register();
 		TallyClientCommand.register();
 		PreviewBoards.register();
 	}

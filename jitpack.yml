@@ -1,13 +1,17 @@
-# JitPack builds tally-api from source and nothing else.
+# JitPack builds the two modules other projects compile against, and nothing else.
 #
-# --configure-on-demand keeps Gradle from ever configuring :fabric, which is the only project that
-# applies Loom. Without it, publishing a module with no Minecraft in it would still download and
-# remap the whole game on JitPack's builder, which is slow enough to time the build out.
+# --configure-on-demand keeps Gradle from ever configuring :fabric, the only project that applies
+# Loom. Without it, publishing modules with no Minecraft in them would still download and remap the
+# whole game on JitPack's builder, which is slow enough to time the build out.
 #
-# Consumers pull com.github.33drygo.tally:tally-api:<tag>. Tag releases with the same version as
-# mod_version in gradle.properties, since JitPack serves under the tag name.
+# Consumers, from one tag:
+#   com.github.33drygo.tally:api:<tag>     Fabric cores (compileOnly — the mod jar-in-jars it)
+#   com.github.33drygo.tally:paper:<tag>   Paper cores  (compileOnly — carries the api classes too)
+#
+# Tag releases with the same version as mod_version in gradle.properties, since JitPack serves
+# under the tag name.
 jdk:
   - openjdk21
 
 install:
-  - ./gradlew :tally-api:publishToMavenLocal --configure-on-demand
+  - ./gradlew :api:publishToMavenLocal :paper:publishToMavenLocal --configure-on-demand

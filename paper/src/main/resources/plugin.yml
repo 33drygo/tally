@@ -1,0 +1,17 @@
+name: Tally
+main: dev.drygo.tally.Tally
+version: ${version}
+api-version: '1.20'
+authors:
+  - 33drygo
+description: Synced leaderboards for events.
+website: https://github.com/33drygo/tally
+permissions:
+  tally.admin:
+    description: Grants access to all Tally commands.
+    default: op
+    children:
+      tally.who: true
+  tally.who:
+    description: Check whether a player has the Tally client mod.
+    default: op

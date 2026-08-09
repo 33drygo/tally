@@ -5,9 +5,9 @@ import dev.drygo.tally.api.LeaderboardRow;
 import dev.drygo.tally.api.RowIcon;
 import dev.drygo.tally.api.TallyS2CPacket;
 
+import dev.drygo.tally.client.hud.PlayerSkins;
+
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -164,7 +164,7 @@ public final class PreviewBoards {
 	}
 
 	private static List<LeaderboardRow> fakeRanking(int entries) {
-		List<UUID> heads = knownPlayers();
+		List<UUID> heads = PlayerSkins.knownPlayers();
 		List<LeaderboardRow> rows = new ArrayList<>(entries);
 
 		for (int i = 0; i < entries; i++) {
@@ -185,20 +185,6 @@ public final class PreviewBoards {
 		}
 
 		return rows;
-	}
-
-	private static List<UUID> knownPlayers() {
-		if (MinecraftClient.getInstance().getNetworkHandler() == null) {
-			return List.of();
-		}
-
-		List<UUID> uuids = new ArrayList<>();
-
-		for (PlayerListEntry entry : MinecraftClient.getInstance().getNetworkHandler().getPlayerList()) {
-			uuids.add(entry.getProfile().id());
-		}
-
-		return uuids;
 	}
 
 	private PreviewBoards() {

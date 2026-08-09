@@ -1,0 +1,4 @@
+# Tally has no settings of its own.
+#
+# Boards are driven entirely by the event core through the TallyServer API: it owns the data, the
+# sort order and when to push. This plugin is transport.

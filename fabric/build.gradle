@@ -41,8 +41,8 @@ dependencies {
 
 	// Shared wire protocol. Nested into the jar rather than relocated: event cores compile
 	// against these exact classes, so relocating would give them a different type at runtime.
-	implementation project(':tally-api')
-	include project(':tally-api')
+	implementation project(':api')
+	include project(':api')
 }
 
 processResources {

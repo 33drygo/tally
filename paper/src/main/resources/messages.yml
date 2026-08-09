@@ -1,0 +1,26 @@
+prefix: "#FFA9BC&lTally #6B7280»&r"
+
+help:
+  - ""
+  - " #FFA9BC&lTally #FF667C∙  #FF8FA0&lᴄᴏᴍᴍᴀɴᴅs"
+  - " #FF667C&m                                          &r"
+  - " #FF667C∙ #FFA9BC/tallyadmin who #E6C8CE- #E5E7EBCheck a player's client"
+  - " #FF667C∙ #FFA9BC/tallyadmin reload #E6C8CE- #E5E7EBReload configuration"
+  - ""
+
+reload:
+  success: "%prefix% #34D399Configuration reloaded."
+
+who:
+  not_installed: "%prefix% #FB7185%target% #E5E7EBdoes not have the Tally client mod."
+  no_handshake: "%prefix% #FBBF24%target% #E5E7EBhas Tally but never handshook. #6B7280They likely joined before the core started listening."
+  ok: "%prefix% #34D399%target% #E5E7EBhas Tally, protocol #7DD3FCv%version%#E5E7EB."
+  mismatch: "%prefix% #FBBF24%target% #E5E7EBspeaks protocol #7DD3FCv%version%#E5E7EB, this server speaks #7DD3FCv%server%#E5E7EB."
+
+error:
+  syntax: "%prefix% #FB7185Usage#6B7280: #C8D0E6{command} #E5E7EB{syntax}"
+  no_permission: "%prefix% #FB7185You don't have permission."
+  not_in_game: "%prefix% #FB7185This command can only be used in-game."
+  invalid_number: "%prefix% #FB7185'#7DD3FC{num}#FB7185' is not a valid number."
+  player_not_online: "%prefix% #FB7185Player #7DD3FC{search} #FB7185is not online."
+  unknown_command: "%prefix% #FB7185Unknown command."

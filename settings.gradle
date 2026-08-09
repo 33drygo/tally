@@ -11,8 +11,13 @@ pluginManagement {
 
 rootProject.name = 'tally'
 
-// The root carries no build script on purpose. Loom is applied by :fabric alone, so building
-// :tally-api never provisions Minecraft — which is what lets JitPack publish the api in seconds
-// instead of downloading a gigabyte to compile a module that has no Minecraft in it.
-include 'tally-api'
+// The root carries no build script on purpose. Loom is applied by :fabric alone, so building the
+// two published modules never provisions Minecraft — which is what lets JitPack publish them in
+// seconds instead of downloading a gigabyte to compile code that has no Minecraft in it.
+//
+// Module names become the artifact ids JitPack serves, under the group com.github.33drygo.tally.
+// So the published pair reads tally:api and tally:paper. fabric is not published: it is the jar
+// players install, not something anyone compiles against.
+include 'api'
+include 'paper'
 include 'fabric'
