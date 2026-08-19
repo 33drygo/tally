@@ -12,7 +12,9 @@ with its own art.
   simply a top, so the zone can grow live as an event approaches its cut.
 - The viewer's own row is substituted in when it would otherwise be off screen — it replaces a
   row rather than adding one.
-- Rows carry either a **team texture** or the **player's head**, per row.
+- Rows carry either a **team texture** or the **player's head**, per row — or, for a board that
+  ranks teams, a **row of its members' heads**, which the theme turns on and the core feeds with
+  a roster.
 - Rows **slide** to their new position and scores **count up** between snapshots, so smoothness
   costs no extra packets.
 
@@ -39,10 +41,10 @@ repositories { maven { url 'https://jitpack.io' } }
 
 dependencies {
     // Fabric core.
-    compileOnly 'com.github.33drygo.tally:api:1.0.0'
+    compileOnly 'com.github.33drygo.tally:api:1.0.4'
 
     // Paper core. Carries the api classes too, unrelocated, so this one line is enough.
-    compileOnly 'com.github.33drygo.tally:paper:1.0.0'
+    compileOnly 'com.github.33drygo.tally:paper:1.0.4'
 }
 ```
 
@@ -69,6 +71,13 @@ void broadcast(MinecraftServer server) {
     for (ServerPlayerEntity player : players) {
         TallyServer.sendSelf(player, "main", seq, rowFor(player));  // null row = spectator
     }
+}
+
+// Only when a team's line-up actually changes — never from broadcast(). A theme that draws
+// member heads reads this; one that draws team textures ignores it.
+void rosterChanged(MinecraftServer server) {
+    TallyServer.sendRoster(server.getPlayerManager().getPlayerList(),
+            new TallyS2CPacket.BoardRoster("main", membersByTeam()));  // Map<String, List<UUID>>
 }
 ```
 
@@ -134,6 +143,11 @@ Fifty entries, ten facing elimination, you sitting at rank 25 — which is off s
 gets substituted into the last safe slot. Edit the resource pack, press <kbd>F3</kbd>+<kbd>T</kbd>,
 run it again. Every seventh name in the fake data is deliberately overlong so overflow settings
 can be seen working.
+
+The preview also builds a fake roster of one to five members per entry, from whoever is in your
+tab list, so a theme's `members` block can be seen both under its `max` and over it. Entry ids
+are readable and stable — `aurora-1`, `basalt-1` — so per-entry rules like
+`{"when": {"entry": "aurora-1"}}` can be tried against it.
 
 To watch the board move rather than sit still:
 

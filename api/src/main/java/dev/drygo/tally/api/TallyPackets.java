@@ -6,7 +6,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 // Plain DataOutputStream over a byte array, never ByteBuf or PacketByteBuf. Those would tie this
@@ -47,6 +49,19 @@ public final class TallyPackets {
 				out.writeUTF(p.boardId());
 			} else if (packet instanceof TallyS2CPacket.BoardRemove p) {
 				out.writeUTF(p.boardId());
+			} else if (packet instanceof TallyS2CPacket.BoardRoster p) {
+				out.writeUTF(p.boardId());
+				out.writeByte(p.members().size());
+
+				for (Map.Entry<String, List<UUID>> entry : p.members().entrySet()) {
+					out.writeUTF(entry.getKey());
+					out.writeByte(entry.getValue().size());
+
+					for (UUID member : entry.getValue()) {
+						out.writeLong(member.getMostSignificantBits());
+						out.writeLong(member.getLeastSignificantBits());
+					}
+				}
 			} else if (packet instanceof TallyS2CPacket.HelloAck p) {
 				out.writeInt(p.protocolVersion());
 			} else {
@@ -111,11 +126,45 @@ public final class TallyPackets {
 				}
 				case TallyProtocol.BOARD_SHOW -> new TallyS2CPacket.BoardShow(in.readUTF());
 				case TallyProtocol.BOARD_REMOVE -> new TallyS2CPacket.BoardRemove(in.readUTF());
+				case TallyProtocol.BOARD_ROSTER -> {
+					String boardId = in.readUTF();
+					int entryCount = in.readUnsignedByte();
+
+					Map<String, List<UUID>> members = new LinkedHashMap<>(entryCount);
+
+					for (int entry = 0; entry < entryCount; entry++) {
+						String entryId = in.readUTF();
+						int memberCount = in.readUnsignedByte();
+
+						// Checked before the loop rather than by the record afterwards: an
+						// oversized count would otherwise have us allocate and read it first.
+						if (memberCount > TallyProtocol.MAX_MEMBERS) {
+							throw new TallyProtocolException("entry '" + entryId + "' lists " + memberCount
+									+ " members, more than the " + TallyProtocol.MAX_MEMBERS + " a roster allows");
+						}
+
+						List<UUID> uuids = new ArrayList<>(memberCount);
+
+						for (int member = 0; member < memberCount; member++) {
+							uuids.add(new UUID(in.readLong(), in.readLong()));
+						}
+
+						members.put(entryId, uuids);
+					}
+
+					yield new TallyS2CPacket.BoardRoster(boardId, members);
+				}
 				case TallyProtocol.HELLO_ACK -> new TallyS2CPacket.HelloAck(in.readInt());
 				default -> throw new TallyProtocolException("unknown server-to-client packet id " + id);
 			};
 		} catch (IOException e) {
 			throw new TallyProtocolException("malformed server-to-client packet", e);
+		} catch (IllegalArgumentException e) {
+			// The records validate their own invariants, and everything on the wire can violate
+			// them: rowCount is an unsigned byte, so 13..255 is one edit away in a buggy core.
+			// Wrapped so a receiver has one exception to catch and discard the packet on, rather
+			// than an IllegalArgumentException escaping into the game's generic error handling.
+			throw new TallyProtocolException("invalid server-to-client packet: " + e.getMessage(), e);
 		}
 	}
 
@@ -130,6 +179,10 @@ public final class TallyPackets {
 			};
 		} catch (IOException e) {
 			throw new TallyProtocolException("malformed client-to-server packet", e);
+		} catch (IllegalArgumentException e) {
+			// Nothing decoded here validates today. Kept symmetrical with decodeS2C so a future
+			// packet that does validate cannot quietly reintroduce the escape.
+			throw new TallyProtocolException("invalid client-to-server packet: " + e.getMessage(), e);
 		}
 	}
 

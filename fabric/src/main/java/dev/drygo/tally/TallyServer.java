@@ -10,6 +10,9 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.network.ServerPlayerEntity;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 // The surface an event core drives Tally through. Nothing here mutates a leaderboard: the core
 // owns the data and the sort order, Tally owns transport and rendering.
@@ -60,6 +63,26 @@ public final class TallyServer {
 				ServerPlayNetworking.send(player, payload);
 			}
 		}
+	}
+
+	// Who is on each team, for themes that draw member heads instead of a team texture. Send it
+	// once when the board is created and again only when someone changes team — never per
+	// snapshot. Like the snapshot it is identical for everyone, so it is encoded once too.
+	//
+	// Clients older than protocol v2 discard it and go on drawing team textures, so this is safe
+	// to broadcast without checking who can understand it.
+	public static void sendRoster(Collection<ServerPlayerEntity> players, TallyS2CPacket.BoardRoster roster) {
+		TallyPayload payload = new TallyPayload(TallyPackets.encode(roster));
+
+		for (ServerPlayerEntity player : players) {
+			if (isInstalled(player)) {
+				ServerPlayNetworking.send(player, payload);
+			}
+		}
+	}
+
+	public static void sendRoster(ServerPlayerEntity player, String boardId, Map<String, List<UUID>> members) {
+		send(player, new TallyS2CPacket.BoardRoster(boardId, members));
 	}
 
 	public static void sendSelf(ServerPlayerEntity player, TallyS2CPacket.BoardSelf self) {

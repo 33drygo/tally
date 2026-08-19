@@ -59,6 +59,7 @@ and its own height.
 {
   "row_height": 20,
   "row_gap": 1,
+  "scale": 1.0,
 
   "header": {
     "texture": "myevent:tally/elytra/header.png",
@@ -74,17 +75,22 @@ and its own height.
     "self_eliminated": "myevent:tally/elytra/row_self_eliminated.png"
   },
 
-  "icon":  { "x": 3,  "y": 2, "size": 16 },
-  "rank":  { "x": 24, "y": 6, "align": "right", "color": "#FFFFFF", "shadow": true },
+  "icon":    { "x": 3, "y": 2, "size": 16, "shadow": true },
+  "members": { "size": 8, "gap": 1, "max": 4, "align": "left", "shadow": true },
+
+  "rank":  { "x": 24, "y": 6, "align": "right", "format": "%s.", "color": "#FFFFFF", "shadow": true },
   "name":  { "x": 30, "y": 6, "align": "left",  "max_width": 90,
              "overflow": "ellipsis", "color": "#FFFFFF", "shadow": true },
-  "score": { "x": -4, "y": 6, "align": "right", "color": "#FFD700", "shadow": true },
+  "score": { "x": -4, "y": 6, "align": "right", "format": "%s pts", "color": "#FFD700", "shadow": true },
 
-  "overrides": {
-    "eliminated":      { "name": { "color": "#FF5555" } },
-    "self":            { "name": { "color": "#00FF88" } },
-    "self_eliminated": { "name": { "color": "#FF8888" } }
-  }
+  "overrides": [
+    { "when": { "eliminated": true }, "name": { "color": "#FF5555" } },
+    { "when": { "self": true },       "name": { "color": "#00FF88" } },
+
+    { "when": { "entry": "red" }, "row": "myevent:tally/elytra/row_red.png" },
+    { "when": { "entry": "red", "eliminated": true },
+      "row": "myevent:tally/elytra/row_red_out.png" }
+  ]
 }
 ```
 
@@ -94,13 +100,28 @@ and its own height.
 |---|---|
 | `row_height` | rendered height of a row, in screen pixels. Drives the whole board's scale. |
 | `row_gap` | vertical space between rows. |
+| `scale` | multiplies the finished board — rows, header and gaps alike. `0.1` to `10`, defaults to `1.0`. |
 | `header.height` | rendered height of the header; its width follows its own aspect ratio. |
 | `header.gap` | space between the header and the first row. |
 | `header.align` | `left` · `center` · `right`. Only does anything when the header's width differs from the rows'. With matching widths — the normal case — it is a no-op. Defaults to `center`. |
 | `rows.*` | the four row textures. |
-| `icon` | position and size of the team icon or player head. |
+| `icon` | position, size and drop shadow of the team icon or player head. |
+| `members` | a row of member heads drawn in place of the icon. Leave it out to ignore rosters entirely. |
 | `rank`, `name`, `score` | text slots. |
-| `overrides` | per-state tweaks, applied on top of the base slots. |
+| `overrides` | conditional restyling rules. |
+
+### Icon shadow
+
+`"shadow": true` paints the icon a second time, one pixel **straight down**, multiplied to a black
+silhouette at just over half alpha. Whatever shape the artwork has becomes its own shadow, so a
+transparent team logo casts its outline rather than a box. Defaults to `false`, so themes written
+before this look unchanged.
+
+Straight down rather than the diagonal vanilla uses for text: in a column of stacked icons a
+diagonal offset reads as the artwork sitting off-centre instead of as a shadow.
+
+The offset is a source-texture pixel, like every other coordinate, so it scales with the board
+instead of thinning out as the rows grow.
 
 ### Slot properties
 
@@ -109,16 +130,41 @@ and its own height.
   scales.
 - `align` — `left` · `center` · `right`, relative to the anchor point.
 - `max_width` — available width before `overflow` kicks in.
-- `overflow` — `ellipsis` (truncate with `…`) or `scale` (shrink the text to fit).
+- `overflow` — `ellipsis` (truncate with `...`) or `scale` (shrink the text to fit).
+- `format` — wraps the value, with `%s` standing for it. Defaults to `"%s"`, the value alone.
 - `color` — `#RRGGBB`, or `#AARRGGBB` to control alpha.
 - `shadow` — vanilla text drop shadow.
 
+### Formatting a value
+
+`format` is where an ordinal marker, a unit or a separator belongs:
+
+| slot | `format` | drawn |
+|---|---|---|
+| `rank` | `"%s."` | `4.` |
+| `rank` | `"#%s"` | `#4` |
+| `score` | `"%s pts"` | `1200 pts` |
+
+Substitution is literal, not `String.format` — anything other than `%s` is drawn as written, and
+a malformed format cannot throw mid-render. The value is substituted once and not rescanned.
+
+It applies before `max_width` is measured, so a long suffix counts against the space the slot
+has. It does not apply to a slot with nothing to draw: an empty value stays empty rather than
+leaving a bare suffix behind.
+
+The bundled `tally:default` sets `"format": "%s°."` on its rank slot. That marker used to be
+hard-coded in the renderer, where no board could opt out of it; themes that say nothing now get
+the bare number.
+
 ### Player heads
 
-A `PLAYER_HEAD` icon is drawn from the skin the client already has cached, which means the
-player has to be **in the viewer's tab list**. A core that ranks entries for people who may be
-offline should send those rows a `TEXTURE` icon instead — otherwise the row simply draws
-without one.
+A `PLAYER_HEAD` icon is drawn from the skin the client already has, and the last skin seen for
+each player is remembered for the session. **A player who disconnects keeps their head**, because
+the board keeps their row.
+
+The one case left without an icon is a player this client has **never seen online** — someone who
+entered the ranking while already offline. A core that ranks people who may never appear should
+send those rows a `TEXTURE` icon instead.
 
 ### Texture fallbacks
 
@@ -126,14 +172,122 @@ without one.
 never eliminates anyone only has to ship two row textures, and the elimination art is never
 loaded if it is never used.
 
-### Overrides
+---
 
-An override reapplies **only the properties it names**, leaving the rest of the slot intact. The
-three keys are `eliminated`, `self` and `self_eliminated`, matching the row states in
-[PROTOCOL.md](PROTOCOL.md).
+## Member heads
 
-Overrides carry **`color` and `shadow` only**. Moving text around per state would let a board's
-own rows disagree about where their columns are, which is never what a designer wants.
+A board that ranks **teams** can draw the team's members as a row of heads where its logo would
+otherwise sit. The heads come from the core's `BOARD_ROSTER`; the theme decides whether to use
+them. Two boards of one event can disagree, because this is a theme's choice and not the core's.
+
+```json
+"icon":    { "x": 3, "y": 2, "size": 16 },
+"members": { "size": 8, "gap": 1, "max": 4, "align": "left", "shadow": true }
+```
+
+| field | meaning |
+|---|---|
+| `size` | side of one head, in source pixels. Defaults to `8`. |
+| `gap` | space between heads. Defaults to `1`. |
+| `max` | heads past this many are not drawn. Defaults to `4`. |
+| `align` | `left` · `center` · `right`, relative to the anchor. Defaults to `left`. |
+| `x`, `y` | **default to the icon slot's**, so the heads land exactly where the logo was. |
+| `shadow` | same drop shadow as the icon. Defaults to `false`. |
+| `hides_name` | drop the `name` slot on rows that drew heads. Defaults to `false`. |
+
+**Leaving the block out is the off switch.** A theme with no `members` ignores rosters entirely,
+which is why every theme written before this one is unaffected.
+
+Heads **replace** the icon on rows that have members. Rows that do not — a solo player among
+teams, or any row at all before the roster arrives — draw their own icon as usual, so a board is
+never left with a hole in its icon column. Give `members` its own `x`/`y` if you want the logo
+*and* the heads.
+
+`hides_name` is for the layout where a row is **rank, then heads or icon, then score**: the faces
+already say who the entry is, so the name beside them is noise. It applies **only to the rows that
+actually drew heads** — a row that fell back to its icon keeps its name, which by then is the only
+thing identifying it.
+
+Size is fixed, never shrunk to fit: a team of seven draws `max` heads and stops. Heads that
+changed size with the team would stop lining up down the board, which is most of what makes the
+column readable. A member this client has **never seen online** leaves their place empty rather
+than shifting the rest along, for the same reason.
+
+---
+
+## Overrides
+
+`overrides` is a list of rules. Each has a `when`, and every row it matches gets restyled.
+
+```json
+"overrides": [
+  { "when": { "eliminated": true }, "row": "myevent:tally/row_out.png" },
+  { "when": { "entry": "red" },     "row": "myevent:tally/row_red.png",
+                                    "icon": "myevent:tally/logo_red.png" },
+  { "when": { "entry": "red", "eliminated": true },
+    "row": "myevent:tally/row_red_out.png", "name": { "color": "#FF9090" } }
+]
+```
+
+### Conditions
+
+| condition | matches |
+|---|---|
+| `entry` | the row whose `entryId` is this — a team key or a player UUID |
+| `eliminated` | `true` for rows in the elimination zone, `false` for the rest |
+| `self` | `true` for the viewer's own row |
+
+All three are optional and the ones present must **all** hold. `{}` matches every row.
+
+`eliminated` and `self` rather than the four row states: *"red, when eliminated"* is one rule
+this way, and two the other way, since it has to hold whether or not the viewer is on red.
+
+### What a rule can set
+
+| key | effect |
+|---|---|
+| `row` | the row texture, replacing whatever `rows` resolved to |
+| `icon` | an icon texture, **overriding the one the core sent** for that row |
+| `rank`, `name`, `score` | `color` and `shadow`, applied on top of the slot |
+
+A rule sets **only what it names**; everything else falls through. Slots still carry `color` and
+`shadow` only — moving text per state or per team would let a board's own rows disagree about
+where their columns are.
+
+`row` is a single texture, not the four-way block: a rule can already say which state it applies
+to, so spelling out four again would be two ways of saying the same thing that could disagree.
+
+### Which rule wins
+
+**More conditions wins.** `{"entry": "red", "eliminated": true}` beats `{"eliminated": true}`,
+which beats `{}`. Between rules with the *same* number of conditions, the one written later in
+the file wins.
+
+Nothing to number, and it makes the common pair fall out on its own:
+
+```json
+{ "when": { "eliminated": true }, "row": "row_out.png" },
+{ "when": { "entry": "red", "eliminated": true }, "row": "row_red_out.png" }
+```
+
+Red gets its own elimination art; every other team gets the shared one. Delete the second rule
+and red falls back to `row_out.png` like everyone else — that is the whole switch between "custom
+per team" and "one for all".
+
+One thing to watch: `{"entry": "red"}` and `{"eliminated": true}` have **one condition each**, so
+for a red row that is eliminated the tie is broken by file order. Put the general rule first, or
+say what you mean with `{"entry": "red", "eliminated": false}`.
+
+### The older shape still works
+
+`overrides` also accepts the map keyed by row state that themes used before rules existed:
+
+```json
+"overrides": { "eliminated": { "name": { "color": "#FF5555" } } }
+```
+
+It is translated into rules internally, so there is one engine underneath and no behaviour to
+learn twice. Use the list for anything new — the map cannot express a condition on an entry.
 
 ### Omitting things
 
@@ -145,9 +299,15 @@ a theme whose art already bakes in the position number just omits `rank`. An `ic
 
 ## Not part of the theme
 
-**Where the board sits on screen is client configuration**, owned by the player rather than the
-event — a core should not be able to move someone's HUD around.
+**Where the board sits on screen is not the theme's business**, and a core should not be able to
+move someone's HUD around either.
 
-The default is the **right edge, vertically centred**: the vanilla scoreboard sidebar's spot,
-which is where players already look for this information, and which Tally is replacing rather
-than competing with. Configurable via anchor, `x`/`y` offset and scale.
+It currently sits at the **right edge, vertically centred**: the vanilla scoreboard sidebar's
+spot, which is where players already look for this information, and which Tally is replacing
+rather than competing with. Anchor, `x`/`y` offset and a player-side scale exist in the code as
+fixed values — there is **no config screen and no config file yet**, so today they cannot be
+changed without recompiling.
+
+How big the board is *does* belong to the theme, which is what `scale` is for. The player's own
+scale, once it is reachable, multiplies it rather than replacing it: a designer doubling their
+board must not undo someone's accessibility setting.

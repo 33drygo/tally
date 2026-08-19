@@ -11,7 +11,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
@@ -132,6 +135,7 @@ public final class PreviewBoards {
 
 		TallyS2CPacket.BoardSnapshot snapshot = BoardView.of(BOARD_ID, seq, ranking, eliminationCount);
 		ClientBoardManager.handle(snapshot);
+		ClientBoardManager.handle(fakeRoster(snapshot.rows()));
 		ClientBoardManager.handle(new TallyS2CPacket.BoardSelf(BOARD_ID, seq, selfRow()));
 		ClientBoardManager.handle(new TallyS2CPacket.BoardShow(BOARD_ID));
 
@@ -171,6 +175,11 @@ public final class PreviewBoards {
 			int rank = i + 1;
 			String name = NAMES[i % NAMES.length] + " " + (i / NAMES.length + 1);
 
+			// Readable and stable, so a theme's per-entry rules can be tried against a preview:
+			// "aurora-1" is what {"entry": "aurora-1"} matches. Derived before the overlong
+			// suffix below, so the id of a row does not change with its name.
+			String entryId = name.toLowerCase(Locale.ROOT).replace(' ', '-');
+
 			// Every seventh name is deliberately overlong, so a designer sees their overflow
 			// setting working instead of discovering it mid-event.
 			if (rank % 7 == 0) {
@@ -181,10 +190,47 @@ public final class PreviewBoards {
 					? RowIcon.none()
 					: RowIcon.playerHead(heads.get(i % heads.size()));
 
-			rows.add(new LeaderboardRow("preview-" + rank, rank, name, (entries - i) * 137L, null, icon));
+			rows.add(new LeaderboardRow(entryId, rank, name, (entries - i) * 137L, null, icon));
 		}
 
 		return rows;
+	}
+
+	// Teams of one to five, so a theme's member row is seen both under its max and over it. Real
+	// UUIDs from the tab list, so the heads actually render rather than being assumed to.
+	//
+	// Only for the rows on screen: a roster is capped at 255 entries and a preview can be asked
+	// for more than that. Sent with every push for the same reason — churn changes which entries
+	// are visible, and a roster from the first push would leave the newcomers without heads.
+	//
+	// Everything is derived from the entryId rather than from the row's position, so a team keeps
+	// the same members while it climbs. Members shuffling on every overtake would look like a bug
+	// in exactly the feature being previewed.
+	private static TallyS2CPacket.BoardRoster fakeRoster(List<LeaderboardRow> visible) {
+		List<UUID> known = PlayerSkins.knownPlayers();
+
+		if (known.isEmpty()) {
+			// Nobody to draw. An empty roster leaves every row falling back to its own icon,
+			// which is exactly what a board with no roster does.
+			return new TallyS2CPacket.BoardRoster(BOARD_ID, Map.of());
+		}
+
+		Map<String, List<UUID>> members = new LinkedHashMap<>();
+
+		for (LeaderboardRow row : visible) {
+			int seed = Math.floorMod(row.entryId().hashCode(), known.size());
+			int size = 1 + Math.floorMod(row.entryId().hashCode(), 5);
+
+			List<UUID> team = new ArrayList<>(size);
+
+			for (int member = 0; member < size; member++) {
+				team.add(known.get((seed + member) % known.size()));
+			}
+
+			members.put(row.entryId(), team);
+		}
+
+		return new TallyS2CPacket.BoardRoster(BOARD_ID, members);
 	}
 
 	private PreviewBoards() {

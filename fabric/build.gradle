@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.PathSensitivity
+
 plugins {
 	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
 	id 'maven-publish'
@@ -30,6 +32,17 @@ loom {
 	}
 }
 
+// The theme format lives in the client source set, so its tests need that set on their
+// classpath. Nothing here starts the game: a theme is parsed by a plain Mojang codec, which is
+// exactly the part worth testing — rule precedence has no visible symptom until it is wrong
+// during an event.
+sourceSets {
+	test {
+		compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+		runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+	}
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -43,6 +56,21 @@ dependencies {
 	// against these exact classes, so relocating would give them a different type at runtime.
 	implementation project(':api')
 	include project(':api')
+
+	testImplementation platform('org.junit:junit-bom:5.11.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+	useJUnitPlatform()
+
+	// The dev resource packs are read by RunPackThemeTest, so editing a theme has to invalidate
+	// this task. Without it Gradle sees no changed input and reports the last run's result, which
+	// on a broken theme is a green build that is simply out of date.
+	inputs.files(fileTree('run/resourcepacks')).optional()
+			.withPropertyName('devResourcePacks')
+			.withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 processResources {

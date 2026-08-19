@@ -1,5 +1,6 @@
 package dev.drygo.tally.client;
 
+import dev.drygo.tally.client.board.ClientBoardManager;
 import dev.drygo.tally.client.board.PreviewBoards;
 import dev.drygo.tally.client.command.TallyClientCommand;
 import dev.drygo.tally.client.hud.HudRegistration;
@@ -12,6 +13,7 @@ public class TallyClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		TallyClientNetworking.register();
+		ClientBoardManager.register();
 		ThemeLoader.register();
 		HudRegistration.register();
 		TallyClientCommand.register();

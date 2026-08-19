@@ -2,6 +2,7 @@ package dev.drygo.tally.board.manager;
 
 import dev.drygo.tally.Tally;
 import dev.drygo.tally.TallyRequestListener;
+import dev.drygo.tally.api.SyncRateLimiter;
 import dev.drygo.tally.api.TallyC2SPacket;
 import dev.drygo.tally.api.TallyPackets;
 import dev.drygo.tally.api.TallyProtocol;
@@ -24,6 +25,10 @@ public final class ChannelManager {
     // because they are on an old one.
     private static final Map<UUID, Integer> PROTOCOL_VERSIONS = new ConcurrentHashMap<>();
 
+    // Answering a sync request costs the core a whole snapshot; sending one costs a client
+    // nothing. The client throttles itself, but a modified client simply does not.
+    private static final SyncRateLimiter SYNC_LIMITER = new SyncRateLimiter();
+
     private ChannelManager() {}
 
     public static void init() {
@@ -42,6 +47,7 @@ public final class ChannelManager {
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin);
 
         PROTOCOL_VERSIONS.clear();
+        SYNC_LIMITER.clear();
         LISTENERS.clear();
     }
 
@@ -56,6 +62,7 @@ public final class ChannelManager {
 
     public static void forget(UUID playerId) {
         PROTOCOL_VERSIONS.remove(playerId);
+        SYNC_LIMITER.forget(playerId);
     }
 
     public static void addListener(TallyRequestListener listener) {
@@ -102,6 +109,12 @@ public final class ChannelManager {
         }
 
         if (packet instanceof TallyC2SPacket.RequestSync request) {
+            // Dropped in silence: a line of log per refused request would be the very flood this
+            // prevents. Hello is not limited — one per connection, fixed cost.
+            if (!SYNC_LIMITER.allow(player.getUniqueId())) {
+                return;
+            }
+
             for (TallyRequestListener listener : LISTENERS) {
                 listener.onSyncRequest(player, request.boardId());
             }

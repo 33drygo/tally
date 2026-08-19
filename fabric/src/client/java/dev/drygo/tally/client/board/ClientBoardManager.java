@@ -5,6 +5,8 @@ import dev.drygo.tally.api.TallyProtocol;
 import dev.drygo.tally.api.TallyS2CPacket;
 import dev.drygo.tally.client.network.TallyClientNetworking;
 
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -12,6 +14,10 @@ public final class ClientBoardManager {
 	private static final Map<String, ClientBoard> BOARDS = new HashMap<>();
 
 	private static String visibleBoardId;
+
+	public static void register() {
+		ClientTickEvents.END_CLIENT_TICK.register(client -> tick());
+	}
 
 	// Null when nothing is on screen, or when the visible board has no theme yet.
 	public static ClientBoard visible() {
@@ -47,6 +53,12 @@ public final class ClientBoardManager {
 				// on screen for as long as the round trip takes.
 				ClientBoard board = BOARDS.computeIfAbsent(snapshot.boardId(), ClientBoard::new);
 				board.applySnapshot(snapshot);
+				requestSyncIfUnknown(board);
+			}
+
+			case TallyS2CPacket.BoardRoster roster -> {
+				ClientBoard board = BOARDS.computeIfAbsent(roster.boardId(), ClientBoard::new);
+				board.applyRoster(roster);
 				requestSyncIfUnknown(board);
 			}
 
@@ -87,6 +99,16 @@ public final class ClientBoardManager {
 	public static void clear() {
 		BOARDS.clear();
 		visibleBoardId = null;
+	}
+
+	// Retries for every board still waiting on a theme. requestSync checks the channel itself, so
+	// a board left over from a core that went quiet costs nothing while there is nowhere to ask.
+	private static void tick() {
+		for (ClientBoard board : BOARDS.values()) {
+			if (board.tickSync()) {
+				TallyClientNetworking.requestSync(board.boardId());
+			}
+		}
 	}
 
 	private static void requestSyncIfUnknown(ClientBoard board) {

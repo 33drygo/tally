@@ -1,9 +1,16 @@
 package dev.drygo.tally.api;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 public sealed interface TallyS2CPacket {
+	// The entry count is a u8 on the wire. A roster covers the whole ranking rather than the
+	// twelve visible rows, so this is the real ceiling on how many entries one board can name.
+	int MAX_ROSTER_ENTRIES = 255;
+
 	byte id();
 
 	// themeId is namespace:name, resolved by the client to
@@ -99,6 +106,58 @@ public sealed interface TallyS2CPacket {
 		@Override
 		public byte id() {
 			return TallyProtocol.BOARD_REMOVE;
+		}
+	}
+
+	// Who is on each team, so a theme can draw a row of member heads where the team texture would
+	// otherwise go. Sent on its own rather than inside a row because a roster changes when someone
+	// joins a team, not five times a second: riding along in every snapshot would repeat sixteen
+	// bytes per member, per row, forever.
+	//
+	// Being its own packet is also what keeps older clients working. They meet an unknown id,
+	// discard this payload alone, and go on drawing team textures.
+	//
+	// Replaces the board's roster outright, like every other Tally packet. Entries the client
+	// knows nothing about yet are kept: the roster may legitimately arrive before the snapshot
+	// that puts those entries on screen, and it covers the whole ranking rather than the twelve
+	// visible rows.
+	record BoardRoster(String boardId, Map<String, List<UUID>> members) implements TallyS2CPacket {
+		public BoardRoster {
+			requireBoardId(boardId);
+			Objects.requireNonNull(members, "members");
+
+			if (members.size() > MAX_ROSTER_ENTRIES) {
+				throw new IllegalArgumentException(
+						"a roster carries at most " + MAX_ROSTER_ENTRIES + " entries, got " + members.size());
+			}
+
+			Map<String, List<UUID>> copy = new LinkedHashMap<>();
+
+			for (Map.Entry<String, List<UUID>> entry : members.entrySet()) {
+				if (entry.getKey() == null || entry.getKey().isEmpty()) {
+					throw new IllegalArgumentException("entryId must not be empty");
+				}
+
+				List<UUID> uuids = List.copyOf(entry.getValue());
+
+				if (uuids.size() > TallyProtocol.MAX_MEMBERS) {
+					throw new IllegalArgumentException("entry '" + entry.getKey() + "' lists " + uuids.size()
+							+ " members, more than the " + TallyProtocol.MAX_MEMBERS + " a roster allows");
+				}
+
+				copy.put(entry.getKey(), uuids);
+			}
+
+			members = Map.copyOf(copy);
+		}
+
+		public List<UUID> membersOf(String entryId) {
+			return members.getOrDefault(entryId, List.of());
+		}
+
+		@Override
+		public byte id() {
+			return TallyProtocol.BOARD_ROSTER;
 		}
 	}
 

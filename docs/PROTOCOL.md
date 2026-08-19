@@ -1,4 +1,4 @@
-# Tally wire protocol — v1
+# Tally wire protocol — v2
 
 Tally holds no event logic. It is **transport and rendering**: an external core — a Fabric mod
 or a Paper plugin — owns the data and pushes it to the client, which draws it.
@@ -12,8 +12,18 @@ single client implementation that neither knows nor cares which platform spoke t
 
 **Channel:** `tally:v1`
 
-The version lives in the channel name. When the format changes, `v2` runs alongside `v1`
-instead of stranding older clients in the middle of a season.
+The channel name changes only when the **framing** does. Everything inside it is versioned by
+`PROTOCOL_VERSION`, which the two sides exchange in `HELLO` / `HELLO_ACK`.
+
+Protocol **v2** added `BOARD_ROSTER` and changed nothing else. A v1 client meets an unknown
+packet id, discards that one payload and carries on — so the channel did not have to move, and
+nobody is stranded mid-season. A core that wants to be careful can read
+`TallyServer.protocolVersion(player)` and not send rosters to older clients at all; it makes no
+difference to them either way.
+
+That tolerance is the rule to design future packets around: **adding a packet is compatible,
+changing the layout of an existing one is not.** A new field on the `row` block would be read as
+the start of the next row by every client already installed.
 
 Every packet is a single custom payload whose **first byte is the packet id**. One channel,
 many packet types. This matters because Paper only exposes raw plugin messaging channels — a
@@ -78,6 +88,10 @@ head from the UUID.
 | `0x04` | `BOARD_SHOW` | `utf boardId` — empty string means show nothing |
 | `0x05` | `BOARD_REMOVE` | `utf boardId` |
 | `0x06` | `HELLO_ACK` | `i32 protocolVersion` |
+| `0x07` | `BOARD_ROSTER` | `utf boardId`, `u8 entryCount`, `entry[entryCount]` — since v2 |
+
+A roster `entry` is `utf entryId`, `u8 memberCount`, then `memberCount` × (`i64` UUID msb, `i64`
+lsb). At most **16 members** per entry.
 
 ### Client → server
 
@@ -100,6 +114,37 @@ receive it or receive it with `present = false`.
 **The board always renders at most 12 rows.** The `BOARD_SELF` row **replaces** one of the
 snapshot's rows, it never appends a thirteenth. So 13 rows cross the wire (12 broadcast + 1
 personal) and 12 are drawn; the row that occupied the replaced slot simply drops out of view.
+
+---
+
+## `BOARD_ROSTER` — who is on each team
+
+A theme can draw a row of **member heads** where a team's texture would otherwise go. The heads
+come from this packet, not from the rows.
+
+It is separate from `BOARD_SNAPSHOT` for the same reason `BOARD_SELF` is: **it changes on a
+different schedule.** A roster changes when someone joins or leaves a team — a handful of times
+in an evening. A snapshot changes several times a second. Carrying members inside the rows would
+repeat 16 bytes per member, per row, forever, to say something that almost never changes.
+
+Send it **once after `BOARD_CREATE`**, and again only when a team's line-up actually changes.
+
+It **replaces** the board's roster outright rather than merging, which is what makes someone
+leaving a team actually disappear from it. Like the snapshot, it is identical for every player,
+so encode it once and broadcast the same bytes — `TallyServer.sendRoster` does exactly that.
+
+A roster covers **the whole ranking**, not just the twelve visible rows: which entries are on
+screen changes constantly and the roster should not have to be resent when it does. The cap is
+255 entries and 16 members each.
+
+Entries the client has never heard of are kept, not discarded. The roster legitimately arrives
+before the first snapshot, and it names entries that are nowhere near the visible rows.
+
+Rows with no entry in the roster — a solo player among teams, or any row at all before the
+roster lands — draw their own `RowIcon` as usual. Nothing has to be sent for them.
+
+`REQUEST_SYNC` should be answered with the roster too, alongside `BOARD_CREATE`, the snapshot
+and the self row.
 
 ---
 
@@ -177,8 +222,24 @@ client has no theme for, it sends `REQUEST_SYNC` and the core replies with
 the mod mid-match, a plugin reload, and join-time races — any desync repairs itself without
 anyone noticing.
 
+The client asks **once immediately, then on a backing-off timer** — 1s, 2s, 4s, 8s, then every
+10s — for as long as the board has no theme, and stops the moment `BOARD_CREATE` arrives. A core
+that misses the first request, because it reloaded or registered its listener a moment after the
+player joined, is asked again; it does not have to do anything to be found. Retrying is not
+capped: giving up would leave the board blank with no way back other than `/tally resync`.
+
+A core may therefore see the same `boardId` requested more than once and should answer each time
+rather than deduplicating. Answering is cheap — it is the same three packets one player already
+receives on join.
+
+**`REQUEST_SYNC` is rate limited per player**, at six requests of burst refilling one per second.
+The client's own backoff never comes near that; the limit is there because the throttle lives on
+the client, and a modified client simply does not run it. Requests over the limit are dropped
+before any listener sees them, so a core is never asked to build snapshots faster than that.
+`HELLO` is not limited: one per connection, fixed cost.
+
 **Lifecycle.** On join the client sends `HELLO`; the core answers `HELLO_ACK` and pushes every
-active board. On disconnect the client clears all state. Respawns and dimension changes clear
+active board, roster included. On disconnect the client clears all state. Respawns and dimension changes clear
 **nothing** — the HUD survives them and needs no resend.
 
 **Throttle on view change, not on tick.** The core emits a snapshot only when it differs from

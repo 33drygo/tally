@@ -13,6 +13,8 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Identifier;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 // Draws the visible board. Every raw Minecraft drawing call lives in HudDraw and every skin lookup
 // in PlayerSkins, so porting to another Minecraft version means rewriting those, not this.
@@ -25,6 +27,14 @@ public final class LeaderboardHud {
 	private static final int FACE_U = 8;
 	private static final int HAT_U = 40;
 	private static final int FACE_V = 8;
+
+	// How dark an icon's drop shadow lands. Vanilla text shadow sits near a quarter brightness;
+	// icons are solid shapes rather than glyphs, so they need less to read as a shadow.
+	private static final float SHADOW_ALPHA = 0.55F;
+
+	// Straight down, not the diagonal vanilla uses for text: on a row of stacked icons a diagonal
+	// reads as the artwork being off-centre rather than as a shadow.
+	private static final int SHADOW_OFFSET = 1;
 
 	private final RowAnimation animation = new RowAnimation();
 
@@ -71,17 +81,22 @@ public final class LeaderboardHud {
 				+ layout.size() * theme.rowHeight()
 				+ Math.max(0, layout.size() - 1) * theme.rowGap();
 
+		// The theme's scale sizes the artwork, the player's scales whatever the theme chose. They
+		// multiply rather than override: a designer doubling their board must not undo someone's
+		// accessibility setting.
+		float scale = theme.scale() * HudPlacement.scale;
+
 		// Anchoring happens in screen space, so the board's own scale has to be applied to its size
 		// here — otherwise a scaled-up board hangs off the right edge.
-		float scaledWidth = boardWidth * HudPlacement.scale;
-		float scaledHeight = boardHeight * HudPlacement.scale;
+		float scaledWidth = boardWidth * scale;
+		float scaledHeight = boardHeight * scale;
 
 		float x = HudPlacement.anchor == HudPlacement.Anchor.RIGHT
 				? HudDraw.screenWidth(context) - scaledWidth - HudPlacement.offsetX
 				: HudPlacement.offsetX;
 		float y = (HudDraw.screenHeight(context) - scaledHeight) / 2.0F + HudPlacement.offsetY;
 
-		HudDraw.push(context, x, y, HudPlacement.scale);
+		HudDraw.push(context, x, y, scale);
 
 		if (drawHeader) {
 			float headerX = switch (theme.header().align()) {
@@ -105,54 +120,138 @@ public final class LeaderboardHud {
 			// The slot is a float: a row halfway through a move sits between two slots.
 			float rowY = headerBlock + animation.slotOf(entryId) * rowPitch;
 
-			drawRow(context, theme, entry, rowTexture, rowX, rowY, rowScale,
+			drawRow(context, theme, entry, board.membersOf(entryId), rowTexture, rowX, rowY, rowScale,
 					animation.alphaOf(entryId), animation.valueOf(entryId, entry.row().value()));
 		}
 
 		HudDraw.pop(context);
 	}
 
-	private void drawRow(DrawContext context, BoardTheme theme, BoardLayout.Entry entry,
+	private void drawRow(DrawContext context, BoardTheme theme, BoardLayout.Entry entry, List<UUID> members,
 	                     TextureSizes.Size rowTexture, float x, float y, float scale,
 	                     float alpha, long value) {
 		HudDraw.push(context, x, y, scale);
 
 		// Everything below is in source-texture pixels, the space the theme is written in.
 		int tint = tint(alpha);
-		Identifier texture = theme.rows().forState(entry.state());
-		HudDraw.texture(context, texture, 0, 0, rowTexture.width(), rowTexture.height(), tint);
-
 		LeaderboardRow row = entry.row();
-		drawIcon(context, theme.icon(), row.icon(), tint);
 
-		BoardTheme.Slots slots = theme.slotsFor(entry.state());
+		// One pass over the theme's rules gives the row texture, an icon the theme may want to
+		// impose, and the three text slots, all with every matching rule already folded in.
+		BoardTheme.Resolved resolved = theme.resolve(row.entryId(), entry.state());
 
-		drawText(context, slots.rank(), Integer.toString(row.rank()), rowTexture.width(), alpha);
-		drawText(context, slots.name(), row.name(), rowTexture.width(), alpha);
+		HudDraw.texture(context, resolved.texture(), 0, 0, rowTexture.width(), rowTexture.height(), tint);
+
+		// Member heads replace the icon where there are any. A row with nobody on it — a solo
+		// entry, or any row before the roster lands — keeps its own icon, so the column is never
+		// left half empty.
+		boolean drewMembers = drawMembers(context, theme.members(), theme.icon(), members,
+				rowTexture.width(), tint, alpha);
+
+		if (!drewMembers) {
+			drawIcon(context, theme.icon(), row.icon(), resolved.icon(), tint, alpha);
+		}
+
+		// Bare numbers: any ordinal marker or unit is the theme's to add, through its format.
+		drawText(context, resolved.rank(), Integer.toString(row.rank()), rowTexture.width(), alpha);
+
+		// Heads can stand in for the name as well as the icon. Tied to whether heads were really
+		// drawn, so a row that fell back to its icon keeps the name that identifies it.
+		if (!drewMembers || !theme.members().hidesName()) {
+			drawText(context, resolved.name(), row.name(), rowTexture.width(), alpha);
+		}
 		// A display string cannot be counted up, so only a plain value animates.
-		drawText(context, slots.score(),
+		drawText(context, resolved.score(),
 				row.hasDisplay() ? row.display() : Long.toString(value), rowTexture.width(), alpha);
 
 		HudDraw.pop(context);
 	}
 
-	private void drawIcon(DrawContext context, BoardTheme.IconSlot slot, RowIcon icon, int tint) {
+	// True when this row's icon slot has been spoken for. Deliberately not conditional on the
+	// skins having loaded: whether a row shows heads or a logo must not flicker with the state of
+	// a cache.
+	private boolean drawMembers(DrawContext context, BoardTheme.MemberSlot slot, BoardTheme.IconSlot icon,
+	                            List<UUID> members, int rowWidth, int tint, float alpha) {
 		if (!slot.visible()) {
+			return false;
+		}
+
+		int count = Math.min(members.size(), slot.max());
+
+		if (count == 0) {
+			return false;
+		}
+
+		// Falling back to the icon slot's position is what makes the plain case a true
+		// replacement: the heads land where the team logo was.
+		int declaredX = slot.x().orElse(icon.x());
+		int y = slot.y().orElse(icon.y());
+
+		// Same rule the text slots follow: a negative x measures from the right edge, so a row of
+		// heads stays pinned there whatever the theme's row width is.
+		int anchorX = declaredX >= 0 ? declaredX : rowWidth + declaredX;
+
+		int x = switch (slot.align()) {
+			case LEFT -> anchorX;
+			case CENTER -> anchorX - slot.widthOf(count) / 2;
+			case RIGHT -> anchorX - slot.widthOf(count);
+		};
+
+		// Every shadow before every head, rather than shadow-then-head per member: with a gap of
+		// zero the next head's shadow would otherwise be painted over the previous head.
+		if (slot.shadow()) {
+			paintHeads(context, slot, members, count, x, y + SHADOW_OFFSET, shadowTint(alpha));
+		}
+
+		paintHeads(context, slot, members, count, x, y, tint);
+
+		return true;
+	}
+
+	private void paintHeads(DrawContext context, BoardTheme.MemberSlot slot, List<UUID> members,
+	                        int count, int x, int y, int tint) {
+		int pitch = slot.size() + slot.gap();
+
+		for (int member = 0; member < count; member++) {
+			Identifier skin = PlayerSkins.skinOf(members.get(member));
+
+			// A member this client has never seen leaves their place empty rather than shifting
+			// everyone else along, so heads stay lined up with the rows above and below.
+			if (skin != null) {
+				paintHead(context, skin, x + member * pitch, y, slot.size(), tint);
+			}
+		}
+	}
+
+	private void drawIcon(DrawContext context, BoardTheme.IconSlot slot, RowIcon icon,
+	                      Optional<Identifier> themeIcon, int tint, float alpha) {
+		if (!slot.visible()) {
+			return;
+		}
+
+		if (slot.shadow()) {
+			// The same artwork one pixel below, tinted to a black silhouette. The row's fade is
+			// folded in, so an icon appearing does not drag a hard shadow in behind it.
+			paintIcon(context, slot, icon, themeIcon, slot.x(), slot.y() + SHADOW_OFFSET, shadowTint(alpha));
+		}
+
+		paintIcon(context, slot, icon, themeIcon, slot.x(), slot.y(), tint);
+	}
+
+	private void paintIcon(DrawContext context, BoardTheme.IconSlot slot, RowIcon icon,
+	                       Optional<Identifier> themeIcon, int x, int y, int tint) {
+		// A rule naming an icon wins over whatever the core sent: the theme is the side that knows
+		// what art this board is supposed to be wearing.
+		if (themeIcon.isPresent()) {
+			paintTexture(context, themeIcon.get(), x, y, slot.size(), tint);
 			return;
 		}
 
 		if (icon instanceof RowIcon.Texture team) {
 			Identifier texture = TextureSizes.resolve(team.identifier());
 
-			if (texture == null) {
-				return;
-			}
-
-			TextureSizes.Size size = TextureSizes.get(texture);
-
-			if (size.usable()) {
-				HudDraw.scaled(context, texture, slot.x(), slot.y(), slot.size(),
-						size.width(), size.height(), tint);
+			if (texture != null) {
+				paintTexture(context, texture, x, y, slot.size(), tint);
 			}
 
 			return;
@@ -161,17 +260,38 @@ public final class LeaderboardHud {
 		if (icon instanceof RowIcon.PlayerHead head) {
 			Identifier skin = PlayerSkins.skinOf(head.uuid());
 
-			if (skin == null) {
-				return;
+			if (skin != null) {
+				paintHead(context, skin, x, y, slot.size(), tint);
 			}
-
-			HudDraw.region(context, skin, slot.x(), slot.y(), FACE_U, FACE_V, slot.size(), FACE_SIZE, SKIN_SIZE, tint);
-			HudDraw.region(context, skin, slot.x(), slot.y(), HAT_U, FACE_V, slot.size(), FACE_SIZE, SKIN_SIZE, tint);
 		}
+	}
+
+	private void paintTexture(DrawContext context, Identifier texture, int x, int y, int size, int tint) {
+		TextureSizes.Size source = TextureSizes.get(texture);
+
+		if (source.usable()) {
+			HudDraw.scaled(context, texture, x, y, size, source.width(), source.height(), tint);
+		}
+	}
+
+	private void paintHead(DrawContext context, Identifier skin, int x, int y, int size, int tint) {
+		HudDraw.region(context, skin, x, y, FACE_U, FACE_V, size, FACE_SIZE, SKIN_SIZE, tint);
+		HudDraw.region(context, skin, x, y, HAT_U, FACE_V, size, FACE_SIZE, SKIN_SIZE, tint);
 	}
 
 	private void drawText(DrawContext context, BoardTheme.TextSlot slot, String text, int rowWidth, float alpha) {
 		if (!slot.visible() || text.isEmpty()) {
+			return;
+		}
+
+		// Before measuring, so max_width and the overflow policy apply to what is actually drawn.
+		// After the emptiness check, so a slot with nothing to show does not draw a bare suffix.
+		text = slot.apply(text);
+
+		// An empty format is how a theme switches a slot off while keeping its position written
+		// down: "" swallows the value whatever the core sends. Caught here so it costs no matrix
+		// push and no measuring, twelve times a frame.
+		if (text.isEmpty()) {
 			return;
 		}
 
@@ -186,7 +306,12 @@ public final class LeaderboardHud {
 			int maxWidth = slot.maxWidth().get();
 
 			if (slot.overflow() == BoardTheme.Overflow.ELLIPSIS) {
-				text = HudDraw.trimToWidth(text, maxWidth - HudDraw.textWidth(ELLIPSIS)) + ELLIPSIS;
+				int room = maxWidth - HudDraw.textWidth(ELLIPSIS);
+
+				// A max_width narrower than the ellipsis itself would ask trimToWidth for a
+				// negative width and then draw the ellipsis past the limit anyway. Below that
+				// point there is no room to signal the truncation, so it just truncates.
+				text = room > 0 ? HudDraw.trimToWidth(text, room) + ELLIPSIS : HudDraw.trimToWidth(text, maxWidth);
 				width = HudDraw.textWidth(text);
 			} else {
 				squeeze = (float) maxWidth / width;
@@ -208,6 +333,12 @@ public final class LeaderboardHud {
 	// White with alpha in the top byte: a full-alpha tint leaves the texture untouched.
 	private static int tint(float alpha) {
 		return (alphaByte(alpha) << 24) | 0x00FFFFFF;
+	}
+
+	// Zero in every colour channel multiplies the artwork down to black, so whatever shape the icon
+	// has becomes its own shadow. Partly transparent, or heads would drop a hard square.
+	private static int shadowTint(float alpha) {
+		return alphaByte(alpha * SHADOW_ALPHA) << 24;
 	}
 
 	private static int fade(int argb, float alpha) {

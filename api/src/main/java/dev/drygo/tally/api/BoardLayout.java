@@ -42,7 +42,7 @@ public final class BoardLayout {
 			boolean eliminated = isEliminated(row, snapshot);
 			boolean mine = self != null && row.entryId().equals(self.entryId());
 
-			entries.add(new Entry(row, state(eliminated, mine)));
+			entries.add(new Entry(row, RowState.of(eliminated, mine)));
 		}
 
 		return entries;
@@ -56,14 +56,6 @@ public final class BoardLayout {
 		}
 
 		return row.rank() > snapshot.totalEntries() - snapshot.eliminationCount();
-	}
-
-	private static RowState state(boolean eliminated, boolean mine) {
-		if (eliminated) {
-			return mine ? RowState.SELF_ELIMINATED : RowState.ELIMINATED;
-		}
-
-		return mine ? RowState.SELF : RowState.NORMAL;
 	}
 
 	private static boolean containsEntry(List<LeaderboardRow> rows, String entryId) {

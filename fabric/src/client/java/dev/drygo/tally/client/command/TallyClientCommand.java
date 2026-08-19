@@ -27,11 +27,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-// Most of /tally lives here because board state does: the server knows what it sent, only the
+// All of /tally lives here because board state does: the server knows what it sent, only the
 // client knows what it currently holds and draws.
 //
-// Sharing the /tally root with the server tree is fine — an unknown subcommand falls through to
-// the server rather than erroring.
+// The server's diagnostics deliberately sit under their own root, /tallyadmin. Fabric forwards a
+// command to the server only when the client dispatcher raises unknownCommand or parseException,
+// and an unrecognised subcommand under a root the client owns raises unknownArgument instead,
+// which is not forwarded. Hanging them off this root would make them unreachable for anyone with
+// the mod installed — that is, for every admin who would want to run them. See
+// dev.drygo.tally.command.TallyCommand.
 public final class TallyClientCommand {
 	private static final int DEFAULT_ENTRIES = 50;
 	private static final int DEFAULT_ELIMINATED = 10;
@@ -155,12 +159,16 @@ public final class TallyClientCommand {
 				.formatted(Formatting.GRAY));
 
 		for (BoardLayout.Entry entry : board.layout()) {
+			int members = board.membersOf(entry.row().entryId()).size();
+
 			// Same derivation the renderer runs, so what prints here is exactly what is on screen.
-			source.sendFeedback(Text.literal(String.format("  #%-4d %-28s %10s  %s",
+			source.sendFeedback(Text.literal(String.format("  #%-4d %-28s %10s  %s%s",
 					entry.row().rank(),
 					entry.row().name(),
 					entry.row().hasDisplay() ? entry.row().display() : Long.toString(entry.row().value()),
-					entry.state())).formatted(colourOf(entry)));
+					entry.state(),
+					// Only when there is a roster at all, so the common board reads as it did.
+					board.hasRoster() ? "  " + members + " members" : "")).formatted(colourOf(entry)));
 		}
 
 		return 1;

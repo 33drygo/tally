@@ -7,6 +7,7 @@ import dev.drygo.tally.api.TallyProtocol;
 import dev.drygo.tally.api.TallyProtocolException;
 import dev.drygo.tally.api.TallyS2CPacket;
 import dev.drygo.tally.client.board.ClientBoardManager;
+import dev.drygo.tally.client.hud.PlayerSkins;
 import dev.drygo.tally.network.TallyPayload;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -32,6 +33,7 @@ public final class TallyClientNetworking {
 
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			ClientBoardManager.clear();
+			PlayerSkins.clear();
 			helloSent = false;
 		});
 
