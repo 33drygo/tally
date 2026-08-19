@@ -189,7 +189,8 @@ them. Two boards of one event can disagree, because this is a theme's choice and
 |---|---|
 | `size` | side of one head, in source pixels. Defaults to `8`. |
 | `gap` | space between heads. Defaults to `1`. |
-| `max` | heads past this many are not drawn. Defaults to `4`. |
+| `max` | how many **places** the row has. Every one is drawn, so the row is the same width on every entry. Defaults to `4`. |
+| `fallback` | texture for a place with no head in it. Left out, the place stays empty. |
 | `align` | `left` · `center` · `right`, relative to the anchor. Defaults to `left`. |
 | `x`, `y` | **default to the icon slot's**, so the heads land exactly where the logo was. |
 | `shadow` | same drop shadow as the icon. Defaults to `false`. |
@@ -210,8 +211,31 @@ thing identifying it.
 
 Size is fixed, never shrunk to fit: a team of seven draws `max` heads and stops. Heads that
 changed size with the team would stop lining up down the board, which is most of what makes the
-column readable. A member this client has **never seen online** leaves their place empty rather
-than shifting the rest along, for the same reason.
+column readable.
+
+### Empty places
+
+`max` is a count of places rather than a ceiling — **all of them are drawn**, so the row is the
+same width whether the entry has two members or six, and whatever sits beside it never shifts.
+
+A place ends up with no head in it for two reasons, and both take `fallback`:
+
+- the team is **shorter** than `max`;
+- the member's skin is one this client has **never seen online**. A roster names a whole team,
+  including people who were already offline when you joined, so this is far more common than it
+  is for a single `PLAYER_HEAD` icon. There is no fix from the client side: a skin that has never
+  been in your tab list is not in memory.
+
+```json
+"members": { "size": 12, "max": 4, "fallback": "myevent:tally/unknown_head.png" }
+```
+
+Without `fallback` the place is simply left empty, which is what themes did before this existed —
+so adding the field is the only thing that changes anything.
+
+An entry with **nobody at all** in the roster is not a short team, it is a row with no team: a
+solo player among teams, or any row before the roster arrives. Those keep their icon and their
+name instead of drawing a row of placeholders.
 
 ---
 

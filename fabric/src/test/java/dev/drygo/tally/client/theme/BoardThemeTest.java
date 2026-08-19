@@ -195,9 +195,35 @@ class BoardThemeTest {
 		// Left unset, so they fall back to the icon slot's — the plain "replace the logo" case.
 		assertEquals(3, theme.members().x().orElse(theme.icon().x()));
 		assertEquals(2, theme.members().y().orElse(theme.icon().y()));
-		// Four heads of 8 with a gap of 1.
+		// Four places of 8 with a gap of 1.
 		assertEquals(35, theme.members().widthOf(4));
 		assertEquals(0, theme.members().widthOf(0));
+	}
+
+	// max is a count of places, not a ceiling: the row is the same width on every entry, which is
+	// what keeps the columns beside it from shifting between a team of two and a team of six.
+	@Test
+	void theMemberRowIsAsWideAsItsPlacesWhateverTheTeamSize() {
+		BoardTheme theme = parse("""
+				"members": { "size": 12, "gap": 1, "max": 4 }
+				""");
+
+		assertEquals(51, theme.members().width());
+		assertEquals(theme.members().widthOf(4), theme.members().width());
+	}
+
+	@Test
+	void theFallbackIsOptionalAndResolvesUnderTextures() {
+		BoardTheme none = parse("\"members\": { \"size\": 10 }");
+
+		// Not named, so an empty place stays empty — what every theme did before this existed.
+		assertTrue(none.members().fallback().isEmpty());
+
+		BoardTheme theme = parse("""
+				"members": { "size": 10, "fallback": "myevent:tally/unknown.png" }
+				""");
+
+		assertEquals(texture("unknown.png"), theme.members().fallback().orElseThrow());
 	}
 
 	@Test

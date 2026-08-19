@@ -41,10 +41,10 @@ repositories { maven { url 'https://jitpack.io' } }
 
 dependencies {
     // Fabric core.
-    compileOnly 'com.github.33drygo.tally:api:1.0.4'
+    compileOnly 'com.github.33drygo.tally:api:1.0.6'
 
     // Paper core. Carries the api classes too, unrelocated, so this one line is enough.
-    compileOnly 'com.github.33drygo.tally:paper:1.0.4'
+    compileOnly 'com.github.33drygo.tally:paper:1.0.6'
 }
 ```
 

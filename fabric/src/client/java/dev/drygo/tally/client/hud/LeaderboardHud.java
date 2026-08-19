@@ -176,9 +176,10 @@ public final class LeaderboardHud {
 			return false;
 		}
 
-		int count = Math.min(members.size(), slot.max());
-
-		if (count == 0) {
+		// An entry with nobody on it is not a short team, it is a row that has no team at all —
+		// a solo player among teams, or any row before the roster lands. Those keep their icon
+		// and their name rather than drawing a row of placeholders.
+		if (members.isEmpty()) {
 			return false;
 		}
 
@@ -191,34 +192,40 @@ public final class LeaderboardHud {
 		// heads stays pinned there whatever the theme's row width is.
 		int anchorX = declaredX >= 0 ? declaredX : rowWidth + declaredX;
 
+		// The row is as wide as the theme's places, not as the team, so a team of two and a team
+		// of six anchor identically and whatever sits beside them never shifts.
 		int x = switch (slot.align()) {
 			case LEFT -> anchorX;
-			case CENTER -> anchorX - slot.widthOf(count) / 2;
-			case RIGHT -> anchorX - slot.widthOf(count);
+			case CENTER -> anchorX - slot.width() / 2;
+			case RIGHT -> anchorX - slot.width();
 		};
 
 		// Every shadow before every head, rather than shadow-then-head per member: with a gap of
 		// zero the next head's shadow would otherwise be painted over the previous head.
 		if (slot.shadow()) {
-			paintHeads(context, slot, members, count, x, y + SHADOW_OFFSET, shadowTint(alpha));
+			paintMemberRow(context, slot, members, x, y + SHADOW_OFFSET, shadowTint(alpha));
 		}
 
-		paintHeads(context, slot, members, count, x, y, tint);
+		paintMemberRow(context, slot, members, x, y, tint);
 
 		return true;
 	}
 
-	private void paintHeads(DrawContext context, BoardTheme.MemberSlot slot, List<UUID> members,
-	                        int count, int x, int y, int tint) {
+	// Draws every place the theme asked for, in order. A place with no head to put in it — past
+	// the end of a short team, or a member whose skin this client has never seen — takes the
+	// theme's fallback, and nothing at all if it did not name one.
+	private void paintMemberRow(DrawContext context, BoardTheme.MemberSlot slot, List<UUID> members,
+	                            int x, int y, int tint) {
 		int pitch = slot.size() + slot.gap();
 
-		for (int member = 0; member < count; member++) {
-			Identifier skin = PlayerSkins.skinOf(members.get(member));
+		for (int place = 0; place < slot.max(); place++) {
+			Identifier skin = place < members.size() ? PlayerSkins.skinOf(members.get(place)) : null;
+			int placeX = x + place * pitch;
 
-			// A member this client has never seen leaves their place empty rather than shifting
-			// everyone else along, so heads stay lined up with the rows above and below.
 			if (skin != null) {
-				paintHead(context, skin, x + member * pitch, y, slot.size(), tint);
+				paintHead(context, skin, placeX, y, slot.size(), tint);
+			} else if (slot.fallback().isPresent()) {
+				paintTexture(context, slot.fallback().get(), placeX, y, slot.size(), tint);
 			}
 		}
 	}

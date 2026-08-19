@@ -254,26 +254,32 @@ public record BoardTheme(int rowHeight, int rowGap, float scale, Header header, 
 	// Rows with no roster entry — a solo player among teams, or any row before the roster arrives
 	// — fall back to their own icon, so a board is never left with a hole in it.
 	public record MemberSlot(Optional<Integer> x, Optional<Integer> y, int size, int gap, int max,
-	                         Align align, boolean shadow, boolean hidesName, boolean declared) {
+	                         Optional<Identifier> fallback, Align align, boolean shadow,
+	                         boolean hidesName, boolean declared) {
 		public static final MemberSlot HIDDEN = new MemberSlot(Optional.empty(), Optional.empty(),
-				0, 0, 0, Align.LEFT, false, false, false);
+				0, 0, 0, Optional.empty(), Align.LEFT, false, false, false);
 
 		public static final Codec<MemberSlot> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 				Codec.INT.optionalFieldOf("x").forGetter(MemberSlot::x),
 				Codec.INT.optionalFieldOf("y").forGetter(MemberSlot::y),
 				Codec.INT.optionalFieldOf("size", 8).forGetter(MemberSlot::size),
 				Codec.INT.optionalFieldOf("gap", 1).forGetter(MemberSlot::gap),
-				// Heads past this many are not drawn. Fixed size rather than shrinking to fit, so
-				// a team of seven and a team of three still line up down the board.
+				// How many places the row has, not just a ceiling: every one of them is drawn, so
+				// the row is the same width on every entry and the columns beside it line up.
+				// Fixed size rather than shrinking to fit, for the same reason.
 				Codec.INT.optionalFieldOf("max", 4).forGetter(MemberSlot::max),
+				// Drawn in a place with no head to put in it — a member past the end of a short
+				// team, or one whose skin this client has never seen. Left out, the place stays
+				// empty, which is what every theme written before this did.
+				ThemeCodecs.TEXTURE.optionalFieldOf("fallback").forGetter(MemberSlot::fallback),
 				ThemeCodecs.ofEnum(Align.values()).optionalFieldOf("align", Align.LEFT).forGetter(MemberSlot::align),
 				Codec.BOOL.optionalFieldOf("shadow", false).forGetter(MemberSlot::shadow),
 				// A row of heads already says who the entry is, so the name beside them is often
 				// just noise. Only on the rows that actually drew heads: one that fell back to its
 				// icon keeps its name, which is then the only thing identifying it.
 				Codec.BOOL.optionalFieldOf("hides_name", false).forGetter(MemberSlot::hidesName)
-		).apply(instance, (x, y, size, gap, max, align, shadow, hidesName) ->
-				new MemberSlot(x, y, size, gap, max, align, shadow, hidesName, true)));
+		).apply(instance, (x, y, size, gap, max, fallback, align, shadow, hidesName) ->
+				new MemberSlot(x, y, size, gap, max, fallback, align, shadow, hidesName, true)));
 
 		// declared says the theme wrote the block at all; the rest says it asked for something
 		// that can actually be drawn.
@@ -281,9 +287,14 @@ public record BoardTheme(int rowHeight, int rowGap, float scale, Header header, 
 			return declared && size > 0 && max > 0;
 		}
 
-		// Total width of a row of count heads, in source texture pixels.
+		// Total width of a row of count places, in source texture pixels. Every entry draws max
+		// of them, so this is the same on every row of the board.
 		public int widthOf(int count) {
 			return count <= 0 ? 0 : count * size + (count - 1) * gap;
+		}
+
+		public int width() {
+			return widthOf(max);
 		}
 	}
 
